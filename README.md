@@ -19,11 +19,11 @@ Municode hosts municipal codes for thousands of cities and counties across the U
 
 ### Installation
 
-Requires Python 3.11 or later.
+Requires Python 3.11 or later. The dependencies include version 2 of the `mcp` package (2.4 or later).
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/yourusername/MunicipalMCP.git
+   git clone https://github.com/reghacker/MunicipalMCP.git
    cd MunicipalMCP
    ```
 
@@ -36,8 +36,20 @@ Requires Python 3.11 or later.
    ```bash
    python3 test_server.py
    ```
+   This starts the real server, calls every tool against the live Municode API, and should end with `9 of 9 checks passed`. If you see a message about bot protection, see [Limitations](#️-limitations).
+
+On Windows, use `python` instead of `python3`.
 
 ### Adding to MCP Clients
+
+Use the same Python that passed the test above. If you have more than one installed, give its full path (e.g. `C:\\Python315\\python.exe` in JSON) instead of `python3`.
+
+#### Claude Code
+```bash
+claude mcp add --scope user municode -- python3 /path/to/MunicipalMCP/municode-mcp-server.py
+```
+
+Then start a new session to use the tools.
 
 #### Warp Terminal
 Create or update your MCP configuration file at `~/.config/mcp/mcp.json`:
@@ -85,18 +97,18 @@ Get detailed information about a specific municipality.
   - `state_abbr` (string) - Two-character state abbreviation
 
 ### 4. `get_code_structure`
-Get the table of contents structure for a municipality's code.
+Get one level of the table of contents for a municipality's code. Pass an entry's `Id` as `node_id` to see what's under it.
 - **Parameters**: 
   - `municipality_name` (string) - Name of the municipality
   - `state_abbr` (string) - Two-character state abbreviation
-  - `node_id` (string, optional) - Specific node ID (defaults to root)
+  - `node_id` (string, optional) - Node ID to list the children of (defaults to the top level of that municipality's code)
 
 ### 5. `get_code_section`
 Get the content of a specific section of municipal code.
 - **Parameters**: 
   - `municipality_name` (string) - Name of the municipality
   - `state_abbr` (string) - Two-character state abbreviation
-  - `node_id` (string) - Node ID of the specific code section
+  - `node_id` (string) - Node ID of the code section, from `get_code_structure` or `search_municipal_codes`
 
 ### 6. `search_municipal_codes`
 Search through municipal codes and ordinances.
@@ -170,11 +182,14 @@ Tool: search_municipal_codes({
 ## ⚙️ Technical Details
 
 ### API Integration
-This server uses the unofficial Municode API with endpoints including:
-- State and municipality discovery
-- Code structure navigation  
-- Content retrieval
-- Full-text search capabilities
+This server uses two unofficial Municode APIs, because some routes in the older one no longer exist:
+
+| API | Used for |
+|---|---|
+| `api.municode.com` | Listing municipalities, code structure, section content, search |
+| `library.municode.com/localapi` | State info, municipality info, available products |
+
+They name fields differently: the first returns names like `ClientName`, the second names like `baseName`.
 
 ### Data Structure
 Municipal codes are organized hierarchically:
@@ -182,7 +197,7 @@ Municipal codes are organized hierarchically:
 State → Municipality → Products → Sections → Content
 ```
 
-Each municipality may have multiple products (Code of Ordinances, Zoning Ordinance, etc.), each with its own hierarchical structure.
+Each municipality may have multiple products (Code of Ordinances, Zoning Ordinance, etc.), each with its own hierarchical structure. The code structure and section tools use the municipality's main code, which is the first product with "code" in its name.
 
 ## ⚠️ Limitations
 
@@ -190,8 +205,9 @@ Each municipality may have multiple products (Code of Ordinances, Zoning Ordinan
 - Not all municipalities have all features available
 - Some content may be in PDF format and not searchable via API
 - Rate limiting may apply to API requests
-- Municode's bot protection (Cloudflare) blocks requests from some environments, including some Python installations
-- Municipality names must match Municode's exact formatting
+- Municode's bot protection (Cloudflare) blocks requests from some environments, including some Python installations. The tools report this when it happens.
+- Municipality names must match Municode's spelling and punctuation, e.g. `Ada Township, (Kent Co.)`. Capitalization doesn't matter. Use `list_municipalities` to find the exact name.
+- Search covers codes only, not other document types
 
 ## 🤝 Contributing
 

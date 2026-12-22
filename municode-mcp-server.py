@@ -176,10 +176,20 @@ class MunicodeClient:
 municode_client = MunicodeClient()
 
 
-async def find_code_product(tenant_code: str) -> Optional[Dict[str, Any]]:
-    """Find a municipality's main code product, preferring one with "code" in its name."""
+async def find_code_product(tenant_code: str, product_name: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Find one of a municipality's code products by name.
+    
+    Without a name, returns the main code, preferring a product with "code" in its name.
+    """
     content = await municode_client.get_client_content(tenant_code)
     products = content.get("codes") or []
+    if product_name:
+        wanted = product_name.strip().lower()
+        for product in products:
+            if (product.get("publicationName") or "").strip().lower() == wanted:
+                return product
+        available = ", ".join(product.get("publicationName") or "Unnamed" for product in products) or "none"
+        raise ValueError(f"No publication named '{product_name}'. Available publications: {available}")
     for product in products:
         if "code" in (product.get("publicationName") or "").lower():
             return product
@@ -251,6 +261,10 @@ async def handle_list_tools(
                         "type": "string",
                         "description": "Two-character US state abbreviation"
                     },
+                    "product_name": {
+                        "type": "string",
+                        "description": "Optional publication to use, e.g. 'Land Development Code' (defaults to the main code). Names are listed by get_municipality_info and in each search result's Product"
+                    },
                     "node_id": {
                         "type": "string",
                         "description": "Optional specific node ID to get children for (defaults to root)"
@@ -273,6 +287,10 @@ async def handle_list_tools(
                         "type": "string",
                         "description": "Two-character US state abbreviation"
                     },
+                    "product_name": {
+                        "type": "string",
+                        "description": "Optional publication to use, e.g. 'Land Development Code' (defaults to the main code). Names are listed by get_municipality_info and in each search result's Product"
+                    },
                     "node_id": {
                         "type": "string",
                         "description": "Node ID of the specific code section to retrieve"
@@ -283,7 +301,7 @@ async def handle_list_tools(
         ),
         Tool(
             name="search_municipal_codes",
-            description="Search through municipal codes and ordinances",
+            description="Search through all of a municipality's codes and ordinances. To open a result with get_code_section, pass its NodeId as node_id and its Product Name as product_name",
             input_schema={
                 "type": "object",
                 "properties": {
@@ -416,7 +434,7 @@ async def run_tool(name: str, arguments: Dict[str, Any]) -> List[TextContent]:
         if not client_id:
             return [TextContent(type="text", text=f"Municipality '{municipality_name}' not found in {state_abbr}")]
         
-        code_product = await find_code_product(client_info["tenantCode"])
+        code_product = await find_code_product(client_info["tenantCode"], arguments.get("product_name"))
         if not code_product:
             return [TextContent(type="text", text="No code of ordinances found for this municipality")]
         
@@ -446,7 +464,7 @@ async def run_tool(name: str, arguments: Dict[str, Any]) -> List[TextContent]:
         if not client_id:
             return [TextContent(type="text", text=f"Municipality '{municipality_name}' not found in {state_abbr}")]
         
-        code_product = await find_code_product(client_info["tenantCode"])
+        code_product = await find_code_product(client_info["tenantCode"], arguments.get("product_name"))
         if not code_product:
             return [TextContent(type="text", text="No code of ordinances found for this municipality")]
         
@@ -557,6 +575,10 @@ This server provides access to municipal codes and ordinances through the Munico
    - Tool: search_municipal_codes
    - Args: {"municipality_name": "Norfolk", "state_abbr": "VA", "search_query": "zoning"}
 
+5. Read a publication other than the main code:
+   - Tool: get_code_structure
+   - Args: {"municipality_name": "Austin", "state_abbr": "TX", "product_name": "Land Development Code"}
+
 ## Notes:
 
 - State abbreviations should be 2-letter codes (VA, TX, CA, etc.)
@@ -582,7 +604,7 @@ async def handle_read_resource(
 # Initialize the MCP server
 server = Server(
     "municode",
-    version="1.1.0",
+    version="1.2.0",
     on_list_tools=handle_list_tools,
     on_call_tool=handle_call_tool,
     on_list_resources=handle_list_resources,

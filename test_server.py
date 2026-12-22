@@ -101,6 +101,30 @@ async def check_search_and_section(client: Client) -> str:
     return f"{results['NumberOfHits']} hits; read '{match[0]['Title']}'"
 
 
+async def check_other_publication(client: Client) -> str:
+    austin = {"municipality_name": "Austin", "state_abbr": "TX"}
+    land_code = {**austin, "product_name": "land development code"}
+    main_toc = parse(await call(client, "get_code_structure", austin))
+    land_toc = parse(await call(client, "get_code_structure", land_code))
+    assert main_toc and land_toc, "empty table of contents"
+    assert main_toc[0]["ParentId"] != land_toc[0]["ParentId"], "product_name was ignored"
+
+    # Search covers every publication, so a hit must open using the product it names
+    query = {**austin, "search_query": "impervious cover", "page_size": 10}
+    hits = parse(await call(client, "search_municipal_codes", query))["Hits"]
+    hit = next(h for h in hits if h["Product"]["Name"] == "Land Development Code")
+    section = parse(await call(client, "get_code_section", {
+        **austin, "product_name": hit["Product"]["Name"], "node_id": hit["NodeId"]
+    }))
+    match = [doc for doc in section["Docs"] if doc["Id"] == hit["NodeId"]]
+    assert match and match[0]["Content"], f"no content for {hit['NodeId']}"
+
+    result = await client.call_tool("get_code_structure", {**austin, "product_name": "No Such Code"})
+    assert result.is_error, "unknown publication was not reported as an error"
+    assert "Land Development Code" in result.content[0].text, result.content[0].text
+    return f"read '{match[0]['Title']}' from {hit['Product']['Name']}"
+
+
 async def check_url(client: Client) -> str:
     text = await call(client, "get_municipality_url", {
         "municipality_name": "Ada Township, (Kent Co.)", "state_abbr": "MI"
@@ -128,6 +152,7 @@ CHECKS = [
     ("Municipality info", check_municipality_info),
     ("Code structure", check_code_structure),
     ("Search and code section", check_search_and_section),
+    ("Other publications", check_other_publication),
     ("Municipality URL", check_url),
     ("Error handling", check_errors),
 ]

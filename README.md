@@ -36,7 +36,7 @@ Requires Python 3.11 or later. The dependencies include version 2 of the `mcp` p
    ```bash
    python3 test_server.py
    ```
-   This starts the real server, calls every tool against the live Municode API, and should end with `9 of 9 checks passed`. If you see a message about bot protection, see [Limitations](#️-limitations).
+   This starts the real server, calls every tool against the live Municode API, and should end with `10 of 10 checks passed`. If you see a message about bot protection, see [Limitations](#️-limitations).
 
 On Windows, use `python` instead of `python3`.
 
@@ -101,6 +101,7 @@ Get one level of the table of contents for a municipality's code. Pass an entry'
 - **Parameters**: 
   - `municipality_name` (string) - Name of the municipality
   - `state_abbr` (string) - Two-character state abbreviation
+  - `product_name` (string, optional) - Publication to use, e.g. `Land Development Code` (defaults to the main code)
   - `node_id` (string, optional) - Node ID to list the children of (defaults to the top level of that municipality's code)
 
 ### 5. `get_code_section`
@@ -108,10 +109,11 @@ Get the content of a specific section of municipal code.
 - **Parameters**: 
   - `municipality_name` (string) - Name of the municipality
   - `state_abbr` (string) - Two-character state abbreviation
+  - `product_name` (string, optional) - Publication to use, e.g. `Land Development Code` (defaults to the main code)
   - `node_id` (string) - Node ID of the code section, from `get_code_structure` or `search_municipal_codes`
 
 ### 6. `search_municipal_codes`
-Search through municipal codes and ordinances.
+Search through all of a municipality's codes and ordinances. Each result's `Product` says which publication it's in; pass that name as `product_name` to open it with `get_code_section`.
 - **Parameters**: 
   - `municipality_name` (string) - Name of the municipality
   - `state_abbr` (string) - Two-character state abbreviation
@@ -157,6 +159,16 @@ Tool: search_municipal_codes({
 })
 ```
 
+### Reading Other Publications
+```
+User: "Show me the structure of Austin's Land Development Code"
+Tool: get_code_structure({
+  "municipality_name": "Austin", 
+  "state_abbr": "TX", 
+  "product_name": "Land Development Code"
+})
+```
+
 ## 🏗️ Use Cases
 
 ### Urban Planning & Development
@@ -197,7 +209,7 @@ Municipal codes are organized hierarchically:
 State → Municipality → Products → Sections → Content
 ```
 
-Each municipality may have multiple products (Code of Ordinances, Zoning Ordinance, etc.), each with its own hierarchical structure. The code structure and section tools use the municipality's main code, which is the first product with "code" in its name.
+Each municipality may have multiple products (Code of Ordinances, Zoning Ordinance, etc.), each with its own hierarchical structure. The code structure and section tools use the municipality's main code (the first product with "code" in its name) unless you pass a `product_name`. `get_municipality_info` lists the available products.
 
 ## ⚠️ Limitations
 

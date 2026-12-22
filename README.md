@@ -211,6 +211,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 🙏 Acknowledgments
 
 - Based on the [unofficial Municode API documentation](https://sr.ht/~partytax/unofficial-municode-api-documentation/) by ~partytax
+- Forked and updated from [MunicipalMCP](https://github.com/Skatterbrainz/MunicipalMCP) by ~Skatterbrainz to MCP version 2.4.0.
 - Municode and CivicPlus for providing public access to municipal code information
 - The MCP community for developing the Model Context Protocol standard
 

@@ -95,10 +95,22 @@ async def check_search_and_section(client: Client) -> str:
     assert results["NumberOfHits"] > 0 and results["Hits"], "no search results"
 
     node_id = results["Hits"][0]["NodeId"]
-    section = parse(await call(client, "get_code_section", {**NORFOLK, "node_id": node_id}))
-    match = [doc for doc in section["Docs"] if doc["Id"] == node_id]
-    assert match and match[0]["Content"], f"no content for {node_id}"
-    return f"{results['NumberOfHits']} hits; read '{match[0]['Title']}'"
+    section = await call(client, "get_code_section", {**NORFOLK, "node_id": node_id})
+    assert node_id in section and "Version:" in section, section[:300]
+    return f"{results['NumberOfHits']} hits; read '{section.splitlines()[0]}'"
+
+
+async def check_section_text(client: Client) -> str:
+    fees = await call(client, "get_code_section", {
+        **NORFOLK, "node_id": "COCI_CH11.1BUBURE_ARTIVIUNSTBUCO_S11.1-3FESC"
+    })
+    assert fees.startswith("Sec. 11.1-3."), fees[:200]
+    assert "Minimum Permit Fee (Building and PME only) | $" in fees, "table row not readable"
+    assert "<td" not in fees and "Local criteria" not in fees, "contains HTML or another section"
+
+    chapter = await call(client, "get_code_section", {**NORFOLK, "node_id": "COCI_CH11.1BUBURE"})
+    assert "[node_id: COCI_CH11.1BUBURE_ARTIVIUNSTBUCO]" in chapter, "chapter contents not listed"
+    return f"one section, {len(fees):,} characters"
 
 
 async def check_other_publication(client: Client) -> str:
@@ -113,16 +125,15 @@ async def check_other_publication(client: Client) -> str:
     query = {**austin, "search_query": "impervious cover", "page_size": 10}
     hits = parse(await call(client, "search_municipal_codes", query))["Hits"]
     hit = next(h for h in hits if h["Product"]["Name"] == "Land Development Code")
-    section = parse(await call(client, "get_code_section", {
+    section = await call(client, "get_code_section", {
         **austin, "product_name": hit["Product"]["Name"], "node_id": hit["NodeId"]
-    }))
-    match = [doc for doc in section["Docs"] if doc["Id"] == hit["NodeId"]]
-    assert match and match[0]["Content"], f"no content for {hit['NodeId']}"
+    })
+    assert "Austin, TX - Land Development Code" in section and hit["NodeId"] in section, section[:300]
 
     result = await client.call_tool("get_code_structure", {**austin, "product_name": "No Such Code"})
     assert result.is_error, "unknown publication was not reported as an error"
     assert "Land Development Code" in result.content[0].text, result.content[0].text
-    return f"read '{match[0]['Title']}' from {hit['Product']['Name']}"
+    return f"read '{section.splitlines()[0]}' from {hit['Product']['Name']}"
 
 
 async def check_url(client: Client) -> str:
@@ -152,6 +163,7 @@ CHECKS = [
     ("Municipality info", check_municipality_info),
     ("Code structure", check_code_structure),
     ("Search and code section", check_search_and_section),
+    ("Section text", check_section_text),
     ("Other publications", check_other_publication),
     ("Municipality URL", check_url),
     ("Error handling", check_errors),

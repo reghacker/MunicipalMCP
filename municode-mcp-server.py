@@ -12,6 +12,8 @@ https://sr.ht/~partytax/unofficial-municode-api-documentation/
 import asyncio
 import json
 import logging
+import re
+from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
@@ -46,6 +48,131 @@ MUNICODE_LOCAL_API_BASE = f"{MUNICODE_LIBRARY_BASE}/localapi"
 def municipality_slug(name: str) -> str:
     """Convert a municipality name to the slug used in Municode URLs."""
     return name.lower().replace(" ", "_")
+
+
+class SectionTextParser(HTMLParser):
+    """Convert the HTML of a code section to plain text.
+    
+    Table rows become one line with " | " between cells. Paragraphs keep the
+    indentation of their outline level, which Municode stores in classes such
+    as "incr1" (the number) followed by "content2" (its text).
+    """
+    
+    BLOCK_TAGS = {"p", "div", "table", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6"}
+    
+    def __init__(self):
+        super().__init__()
+        self.lines: List[str] = []
+        self.text = ""
+        self.indent = ""
+        self.cells: Optional[List[str]] = None  # Cells of the current table row
+    
+    def end_line(self):
+        """Finish the current line, unless it's inside a table cell."""
+        if self.cells is not None:
+            self.text += " "
+            return
+        line = " ".join(self.text.split())
+        self.text = ""
+        if not line:
+            return
+        # Join an outline number such as "(a)" to the text that follows it
+        if self.lines and re.fullmatch(r"\s*(\(\w{1,5}\)|\w{1,3}\.)", self.lines[-1]):
+            self.lines[-1] += f" {line}"
+        else:
+            self.lines.append(self.indent + line)
+    
+    def end_cell(self):
+        """Finish the current table cell."""
+        if self.cells is not None:
+            self.cells.append(" ".join(self.text.split()))
+            self.text = ""
+    
+    def end_row(self):
+        """Finish the current table row."""
+        if self.cells is None:
+            return
+        if self.text.strip():
+            self.end_cell()
+        row = " | ".join(self.cells)
+        self.cells = None
+        self.text = ""
+        if row.strip(" |"):
+            self.lines.append(row)
+    
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self.end_row()  # Only does something if this table is inside another
+            self.end_line()
+            self.cells = []
+        elif tag in ("td", "th"):
+            if self.cells is None:
+                self.end_line()  # Keep text that followed a nested table
+            self.text = ""
+        elif tag == "br":
+            self.end_line()
+        elif tag == "sup":
+            self.text += "^"
+        elif tag == "img":
+            self.text += " [image, see the web page] "
+        elif tag in self.BLOCK_TAGS:
+            self.end_line()
+            level = re.search(r"\bincr(\d)", dict(attrs).get("class") or "")
+            self.indent = "  " * int(level.group(1)) if level else ""
+    
+    def handle_endtag(self, tag):
+        if tag in ("td", "th"):
+            self.end_cell()
+        elif tag == "tr":
+            self.end_row()
+        elif tag in self.BLOCK_TAGS:
+            self.end_line()
+    
+    def handle_data(self, data):
+        self.text += data
+
+
+def html_to_text(html: Optional[str]) -> str:
+    """Convert HTML from Municode to readable plain text."""
+    parser = SectionTextParser()
+    parser.feed(html or "")
+    parser.close()
+    parser.end_line()
+    return "\n".join(parser.lines)
+
+
+def format_section(content: Dict[str, Any], node_id: str) -> str:
+    """Format one section as text.
+    
+    Municode returns the requested section along with its neighbors, often a
+    whole chapter, so this picks out the one that was asked for.
+    """
+    docs = content.get("Docs") or []
+    index = next((i for i, doc in enumerate(docs) if doc.get("Id") == node_id), None)
+    if index is None:
+        raise ValueError(f"Municode returned no content for node '{node_id}'")
+    
+    doc = docs[index]
+    parts = [html_to_text(doc.get("Content")) or "(No text of its own)"]
+    if doc.get("Footnotes"):
+        parts.append(html_to_text(doc["Footnotes"]))
+    if doc.get("UncodifiedOrdinancesAffectingThis"):
+        parts.append("Note: Municode lists newer ordinances affecting this section that aren't in this text yet.")
+    
+    # The sections under this one follow it, at a greater depth
+    children = []
+    for following in docs[index + 1:]:
+        if following["NodeDepth"] <= doc["NodeDepth"]:
+            break
+        children.append(following)
+    if children:
+        top = min(child["NodeDepth"] for child in children)
+        parts.append("Contains (read each with its node_id):\n" + "\n".join(
+            f"- {child['Title']} [node_id: {child['Id']}]" for child in children if child["NodeDepth"] == top
+        ))
+    if (content.get("NextNode") or {}).get("ParentId") == node_id:
+        parts.append("There are more sections under this one. List them with get_code_structure and this node_id.")
+    return "\n\n".join(parts)
 
 
 class MunicodeClient:
@@ -275,7 +402,7 @@ async def handle_list_tools(
         ),
         Tool(
             name="get_code_section",
-            description="Get the content of a specific section of municipal code",
+            description="Get the text of one section of municipal code. For a chapter or article, also lists the sections it contains",
             input_schema={
                 "type": "object",
                 "properties": {
@@ -469,15 +596,20 @@ async def run_tool(name: str, arguments: Dict[str, Any]) -> List[TextContent]:
             return [TextContent(type="text", text="No code of ordinances found for this municipality")]
         
         product_id = code_product["bisProductId"]
-        job_id = (await municode_client.get_latest_job(product_id))["Id"]
+        job = await municode_client.get_latest_job(product_id)
         
         # Get the content
-        content = await municode_client.get_codes_content(job_id, product_id, node_id)
+        content = await municode_client.get_codes_content(job["Id"], product_id, node_id)
+        text = format_section(content, node_id)
+        title = next(doc.get("Title") for doc in content["Docs"] if doc["Id"] == node_id)
+        online_date = (job.get("OnlineDate") or "unknown")[:10]
         
         return [TextContent(
             type="text",
-            text=f"Content for node {node_id} in {municipality_name}, {state_abbr}:\n\n" +
-                 json.dumps(content, indent=2)
+            text=f"{title or node_id}\n"
+                 f"{municipality_name}, {state_abbr} - {code_product['publicationName']}\n"
+                 f"Version: {job.get('Name') or 'unknown'}, online since {online_date}\n"
+                 f"Link: {code_product['url']}?nodeId={quote(node_id)}\n\n{text}"
         )]
     
     elif name == "search_municipal_codes":
@@ -604,7 +736,7 @@ async def handle_read_resource(
 # Initialize the MCP server
 server = Server(
     "municode",
-    version="1.2.0",
+    version="1.3.0",
     on_list_tools=handle_list_tools,
     on_call_tool=handle_call_tool,
     on_list_resources=handle_list_resources,

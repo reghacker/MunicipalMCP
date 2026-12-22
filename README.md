@@ -36,7 +36,7 @@ Requires Python 3.11 or later. The dependencies include version 2 of the `mcp` p
    ```bash
    python3 test_server.py
    ```
-   This starts the real server, calls every tool against the live Municode API, and should end with `10 of 10 checks passed`. If you see a message about bot protection, see [Limitations](#️-limitations).
+   This starts the real server, calls every tool against the live Municode API, and should end with `11 of 11 checks passed`. If you see a message about bot protection, see [Limitations](#️-limitations).
 
 On Windows, use `python` instead of `python3`.
 
@@ -105,7 +105,7 @@ Get one level of the table of contents for a municipality's code. Pass an entry'
   - `node_id` (string, optional) - Node ID to list the children of (defaults to the top level of that municipality's code)
 
 ### 5. `get_code_section`
-Get the content of a specific section of municipal code.
+Get the text of one section of municipal code, with its version and a link. For a chapter or article, it also lists the sections inside.
 - **Parameters**: 
   - `municipality_name` (string) - Name of the municipality
   - `state_abbr` (string) - Two-character state abbreviation

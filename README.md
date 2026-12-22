@@ -42,11 +42,36 @@ On Windows, use `python` instead of `python3`.
 
 ### Adding to MCP Clients
 
-Use the same Python that passed the test above. If you have more than one installed, give its full path (e.g. `C:\\Python315\\python.exe` in JSON) instead of `python3`.
+Municode's bot protection (Cloudflare) accepts or blocks a request based on its TLS handshake, which depends on the OpenSSL version your Python was built with, not on the Python version itself. In testing (December 2026, Linux), the same code and the same network gave:
+
+| Python's OpenSSL | Result |
+|---|---|
+| 3.5.5 | Works |
+| 3.0.2, 3.0.11 | Blocked (HTTP 403) |
+
+Versions in between were not tested. To see which one your Python has:
+
+```bash
+python3 -c "import ssl; print(ssl.OPENSSL_VERSION)"
+```
+
+Changing the user agent or slowing requests down does not get a blocked Python through.
+
+#### Recommended: launch with uv
+
+[uv](https://docs.astral.sh/uv/) downloads its own Python, which comes with a recent OpenSSL, and installs the dependencies for you, so the Python already on your machine doesn't matter. Install uv, then check that it works:
+
+```bash
+uv run --no-project --python 3.12 --with-requirements requirements.txt python test_server.py
+```
+
+This should end with `11 of 11 checks passed`. The configurations below start the server the same way. Replace `/path/to/MunicipalMCP` with the folder you cloned into.
+
+If your client can't find `uv`, give its full path as the command (e.g. `C:\\Users\\you\\.local\\bin\\uv.exe` in JSON).
 
 #### Claude Code
 ```bash
-claude mcp add --scope user municode -- python3 /path/to/MunicipalMCP/municode-mcp-server.py
+claude mcp add --scope user municode -- uv run --no-project --python 3.12 --with-requirements /path/to/MunicipalMCP/requirements.txt python /path/to/MunicipalMCP/municode-mcp-server.py
 ```
 
 Then start a new session to use the tools.
@@ -58,8 +83,12 @@ Create or update your MCP configuration file at `~/.config/mcp/mcp.json`:
 {
   "mcpServers": {
     "municode": {
-      "command": "python3",
-      "args": ["/path/to/MunicipalMCP/municode-mcp-server.py"],
+      "command": "uv",
+      "args": [
+        "run", "--no-project", "--python", "3.12",
+        "--with-requirements", "/path/to/MunicipalMCP/requirements.txt",
+        "python", "/path/to/MunicipalMCP/municode-mcp-server.py"
+      ],
       "description": "Access municipal codes and ordinances from Municode digital library"
     }
   }
@@ -73,12 +102,26 @@ Add to your `claude_desktop_config.json`:
 {
   "mcpServers": {
     "municode": {
-      "command": "python3",
-      "args": ["/path/to/MunicipalMCP/municode-mcp-server.py"]
+      "command": "uv",
+      "args": [
+        "run", "--no-project", "--python", "3.12",
+        "--with-requirements", "/path/to/MunicipalMCP/requirements.txt",
+        "python", "/path/to/MunicipalMCP/municode-mcp-server.py"
+      ]
     }
   }
 }
 ```
+
+#### Without uv
+
+If `python3 test_server.py` passes with your own Python, you can use it directly. For example, in Claude Code:
+
+```bash
+claude mcp add --scope user municode -- python3 /path/to/MunicipalMCP/municode-mcp-server.py
+```
+
+In a JSON configuration, set `"command"` to `"python3"` and `"args"` to `["/path/to/MunicipalMCP/municode-mcp-server.py"]`. If you have more than one Python installed, give the full path of the one that passed the test (e.g. `C:\\Python315\\python.exe` in JSON) instead of `python3`.
 
 ## 🛠️ Available Tools
 

@@ -19,6 +19,8 @@ Municode hosts municipal codes for thousands of cities and counties across the U
 
 ### Installation
 
+Requires Python 3.11 or later.
+
 1. **Clone the repository:**
    ```bash
    git clone https://github.com/yourusername/MunicipalMCP.git
@@ -188,6 +190,7 @@ Each municipality may have multiple products (Code of Ordinances, Zoning Ordinan
 - Not all municipalities have all features available
 - Some content may be in PDF format and not searchable via API
 - Rate limiting may apply to API requests
+- Municode's bot protection (Cloudflare) blocks requests from some environments, including some Python installations
 - Municipality names must match Municode's exact formatting
 
 ## 🤝 Contributing

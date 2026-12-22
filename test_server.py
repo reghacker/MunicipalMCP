@@ -1,182 +1,154 @@
 #!/usr/bin/env python3
 """
 Test script for the MunicipalMCP server
-Tests basic functionality without requiring full MCP client setup.
+
+Starts municode-mcp-server.py over stdio, the way an MCP client does, and calls
+every tool against the live Municode API. Exits with code 1 if any check fails.
 """
 
 import asyncio
 import json
-import logging
-from typing import Any, Dict, List
-import httpx
+import sys
+from pathlib import Path
+from typing import Any, Dict
 
-# Set up logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+from mcp import Client, StdioServerParameters
 
-# Municode API base URL
-MUNICODE_API_BASE = "https://api.municode.com"
+SERVER_PATH = Path(__file__).resolve().parent / "municode-mcp-server.py"
 
-class MunicodeClient:
-    """HTTP client for interacting with Municode API."""
-    
-    def __init__(self):
-        self.client = httpx.AsyncClient(
-            timeout=30.0,
-            headers={
-                "User-Agent": "MCP-Municode-Server/1.0",
-                "Accept": "application/json",
-            }
-        )
-    
-    async def close(self):
-        """Close the HTTP client."""
-        await self.client.aclose()
-    
-    async def get_states(self, state_abbr: str) -> Dict[str, Any]:
-        """Get state information by abbreviation."""
-        url = f"{MUNICODE_API_BASE}/States/abbr"
-        params = {"stateAbbr": state_abbr}
-        response = await self.client.get(url, params=params)
-        response.raise_for_status()
-        return response.json()
-    
-    async def get_clients_by_state(self, state_abbr: str) -> List[Dict[str, Any]]:
-        """Get all Municode clients in a state."""
-        url = f"{MUNICODE_API_BASE}/Clients/stateAbbr"
-        params = {"stateAbbr": state_abbr}
-        response = await self.client.get(url, params=params)
-        response.raise_for_status()
-        return response.json()
-    
-    async def get_client_by_name(self, client_name: str, state_abbr: str) -> Dict[str, Any]:
-        """Get client information by name and state."""
-        url = f"{MUNICODE_API_BASE}/Clients/name"
-        params = {"clientName": client_name, "stateAbbr": state_abbr}
-        response = await self.client.get(url, params=params)
-        response.raise_for_status()
-        return response.json()
-    
-    async def search_munidocs(
-        self,
-        client_id: int,
-        search_text: str,
-        page_num: int = 1,
-        page_size: int = 10,
-        titles_only: bool = False
-    ) -> Dict[str, Any]:
-        """Search MuniDocs for a word or phrase."""
-        url = f"{MUNICODE_API_BASE}/search"
-        params = {
-            "clientId": client_id,
-            "searchText": search_text,
-            "pageNum": page_num,
-            "pageSize": page_size,
-            "titlesOnly": titles_only,
-            "isAdvanced": False,
-            "isAutocomplete": False,
-            "mode": "standard",
-            "sort": 0,
-            "fragmentSize": 200,
-            "contentTypeId": "",
-            "stateId": 0
-        }
-        response = await self.client.get(url, params=params)
-        response.raise_for_status()
-        return response.json()
+EXPECTED_TOOLS = {
+    "get_states_info",
+    "list_municipalities",
+    "get_municipality_info",
+    "get_code_structure",
+    "get_code_section",
+    "search_municipal_codes",
+    "get_municipality_url",
+}
+
+NORFOLK = {"municipality_name": "Norfolk", "state_abbr": "VA"}
+# Its tenant code can't be derived from its name, and its root node differs from Norfolk's
+VIRGINIA_BEACH = {"municipality_name": "Virginia Beach", "state_abbr": "VA"}
 
 
-async def test_municode_client():
-    """Test the Municode API client directly."""
-    client = MunicodeClient()
-    
-    try:
-        print("🏛️  Testing Municode API Client\n")
-        
-        # Test 1: Get Virginia state info
-        print("1. Getting Virginia state information...")
-        try:
-            va_info = await client.get_states("VA")
-            print(f"   ✅ Found: {va_info.get('StateName', 'Unknown')} (ID: {va_info.get('StateId', 'Unknown')})")
-        except Exception as e:
-            print(f"   ❌ Error: {e}")
-            return
-        
-        # Test 2: Get Norfolk information
-        print("\n2. Getting Norfolk, VA information...")
-        try:
-            norfolk_info = await client.get_client_by_name("Norfolk", "VA")
-            client_id = norfolk_info.get("ClientID")
-            
-            if client_id:
-                print(f"   ✅ Found Norfolk (ID: {client_id})")
-                print(f"      Website: {norfolk_info.get('Website', 'Not available')}")
-            else:
-                print("   ❌ Norfolk not found or no ClientID returned")
-                return
-                
-        except Exception as e:
-            print(f"   ❌ Error: {e}")
-            return
-        
-        # Test 3: Search for crawl space ventilation
-        print("\n3. Searching Norfolk codes for 'crawl space ventilation'...")
-        try:
-            search_results = await client.search_munidocs(
-                client_id=client_id,
-                search_text="crawl space ventilation",
-                page_size=5
-            )
-            
-            num_hits = search_results.get("NumberOfHits", 0)
-            print(f"   ✅ Found {num_hits} results for 'crawl space ventilation'")
-            
-            hits = search_results.get("Hits", [])
-            if hits:
-                print("   Top results:")
-                for i, hit in enumerate(hits[:3]):  # Show first 3 results
-                    title = hit.get("Title", "Unknown")
-                    snippet = hit.get("ContentSnippet", "")
-                    print(f"      {i+1}. {title}")
-                    if snippet:
-                        # Clean up snippet
-                        clean_snippet = snippet.replace("<em>", "").replace("</em>", "").strip()[:150]
-                        print(f"         {clean_snippet}...")
-                        
-        except Exception as e:
-            print(f"   ❌ Error: {e}")
-        
-        # Test 4: Search for building codes
-        print("\n4. Searching Norfolk codes for 'foundation vent'...")
-        try:
-            search_results = await client.search_munidocs(
-                client_id=client_id,
-                search_text="foundation vent",
-                page_size=3
-            )
-            
-            num_hits = search_results.get("NumberOfHits", 0)
-            print(f"   ✅ Found {num_hits} results for 'foundation vent'")
-            
-            hits = search_results.get("Hits", [])
-            if hits:
-                print("   Top results:")
-                for i, hit in enumerate(hits):
-                    title = hit.get("Title", "Unknown")
-                    snippet = hit.get("ContentSnippet", "")
-                    print(f"      {i+1}. {title}")
-                    if snippet:
-                        clean_snippet = snippet.replace("<em>", "").replace("</em>", "").strip()[:150]
-                        print(f"         {clean_snippet}...")
-                        
-        except Exception as e:
-            print(f"   ❌ Error: {e}")
-        
-        print("\n🎉 Test completed!")
-        
-    finally:
-        await client.close()
+async def call(client: Client, tool: str, arguments: Dict[str, Any]) -> str:
+    """Call a tool and return its text, failing if it reports an error."""
+    result = await client.call_tool(tool, arguments)
+    text = result.content[0].text
+    assert not result.is_error, text
+    return text
+
+
+def parse(text: str) -> Any:
+    """Parse the JSON in a tool's output, skipping the heading line if there is one."""
+    return json.loads(text if text.startswith("{") else text.split("\n\n", 1)[1])
+
+
+async def check_tool_list(client: Client) -> str:
+    tools = {tool.name for tool in (await client.list_tools()).tools}
+    assert tools == EXPECTED_TOOLS, f"unexpected tools: {tools ^ EXPECTED_TOOLS}"
+    return f"{len(tools)} tools"
+
+
+async def check_help_resource(client: Client) -> str:
+    resources = (await client.list_resources()).resources
+    assert [str(r.uri) for r in resources] == ["municode://help"]
+    text = (await client.read_resource("municode://help")).contents[0].text
+    assert "Available Tools" in text
+    return "help text available"
+
+
+async def check_state(client: Client) -> str:
+    state = parse(await call(client, "get_states_info", {"state_abbr": "VA"}))
+    assert state["stateName"] == "Virginia", state
+    return f"{state['stateName']} (ID: {state['stateId']})"
+
+
+async def check_municipalities(client: Client) -> str:
+    municipalities = parse(await call(client, "list_municipalities", {"state_abbr": "VA"}))
+    assert "Norfolk" in [m["name"] for m in municipalities]
+    return f"{len(municipalities)} in Virginia"
+
+
+async def check_municipality_info(client: Client) -> str:
+    info = parse(await call(client, "get_municipality_info", NORFOLK))
+    assert info["client_info"]["baseName"] == "Norfolk", info["client_info"]
+    assert info["available_products"]["codes"], "no code products"
+    return f"Norfolk (ID: {info['client_info']['bisClientId']})"
+
+
+async def check_code_structure(client: Client) -> str:
+    norfolk = parse(await call(client, "get_code_structure", NORFOLK))
+    virginia_beach = parse(await call(client, "get_code_structure", VIRGINIA_BEACH))
+    assert norfolk and virginia_beach, "empty table of contents"
+    assert norfolk[0]["ParentId"] != virginia_beach[0]["ParentId"], "both returned the same code"
+
+    parent = next(node for node in norfolk if node["HasChildren"])
+    children = parse(await call(client, "get_code_structure", {**NORFOLK, "node_id": parent["Id"]}))
+    assert children and all(child["ParentId"] == parent["Id"] for child in children)
+    return f"Norfolk {len(norfolk)} entries, Virginia Beach {len(virginia_beach)} entries"
+
+
+async def check_search_and_section(client: Client) -> str:
+    query = {**NORFOLK, "search_query": "crawl space ventilation", "page_size": 5}
+    results = parse(await call(client, "search_municipal_codes", query))
+    assert results["NumberOfHits"] > 0 and results["Hits"], "no search results"
+
+    node_id = results["Hits"][0]["NodeId"]
+    section = parse(await call(client, "get_code_section", {**NORFOLK, "node_id": node_id}))
+    match = [doc for doc in section["Docs"] if doc["Id"] == node_id]
+    assert match and match[0]["Content"], f"no content for {node_id}"
+    return f"{results['NumberOfHits']} hits; read '{match[0]['Title']}'"
+
+
+async def check_url(client: Client) -> str:
+    text = await call(client, "get_municipality_url", {
+        "municipality_name": "Ada Township, (Kent Co.)", "state_abbr": "MI"
+    })
+    url = text.splitlines()[-1]
+    assert url == "https://library.municode.com/mi/ada_township,_(kent_co.)/codes/code_of_ordinances", url
+    return url
+
+
+async def check_errors(client: Client) -> str:
+    text = await call(client, "get_municipality_info", {
+        "municipality_name": "Nonexistent Place", "state_abbr": "VA"
+    })
+    assert "not found" in text, text
+    result = await client.call_tool("get_states_info", {})
+    assert result.is_error, "missing argument was not reported as an error"
+    return "unknown municipality and missing argument handled"
+
+
+CHECKS = [
+    ("Tool list", check_tool_list),
+    ("Help resource", check_help_resource),
+    ("State info", check_state),
+    ("Municipality list", check_municipalities),
+    ("Municipality info", check_municipality_info),
+    ("Code structure", check_code_structure),
+    ("Search and code section", check_search_and_section),
+    ("Municipality URL", check_url),
+    ("Error handling", check_errors),
+]
+
+
+async def main() -> int:
+    """Run every check and return the number of failures."""
+    failures = 0
+    server = StdioServerParameters(command=sys.executable, args=[str(SERVER_PATH)])
+    async with Client(server, read_timeout_seconds=60) as client:
+        for name, check in CHECKS:
+            try:
+                print(f"✅ {name}: {await check(client)}")
+            except Exception as e:
+                failures += 1
+                print(f"❌ {name}: {type(e).__name__}: {e}")
+    print(f"\n{len(CHECKS) - failures} of {len(CHECKS)} checks passed")
+    return failures
 
 
 if __name__ == "__main__":
-    asyncio.run(test_municode_client())
+    # Windows consoles may not use UTF-8 by default
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(1 if asyncio.run(main()) else 0)

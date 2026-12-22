@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-21
+
+### Changed
+- Migrated to version 2 of the `mcp` package (`mcp>=2.4,<3`), which requires Python 3.11+
+- `get_states_info` and `get_municipality_info` return the field names of Municode's newer API (e.g. `stateName`, `bisClientId`)
+- Failed tool calls are now marked as errors
+- `test_server.py` runs the real server through an MCP client and exits with code 1 on failure
+
+### Fixed
+- Replaced Municode API routes that no longer exist (`/States/abbr`, `/Clients/name`, `/ClientContent`)
+- Search failing with a 500 error
+- `get_code_structure` defaulting to Norfolk's root node for every municipality
+- Municipalities with a comma in their name not being found
+
 ## [1.0.0] - 2024-12-04
 
 ### Added
